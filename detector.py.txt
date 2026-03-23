@@ -1,0 +1,68 @@
+import pandas as pd
+from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import LabelEncoder
+from scapy.all import sniff, IP
+import time
+import sys
+from datetime import datetime
+
+# --- STEP 1: TRAINING ---
+print("🧠 PHASE 1: AI is learning your 'Normal' behavior...")
+
+try:
+    df = pd.read_csv('baseline_normal.csv')
+    df.columns = df.columns.str.strip()
+    le = LabelEncoder()
+    df['Protocol'] = le.fit_transform(df['Protocol'].astype(str))
+    features = ['Time', 'Length', 'Protocol']
+    X = df[features].dropna()
+
+    model = IsolationForest(contamination=0.05, random_state=42)
+    model.fit(X)
+    print("✅ Training complete!")
+
+except Exception as e:
+    print(f"❌ ERROR: {e}")
+    sys.exit()
+
+# --- STEP 2: LOGGING & DETECTION ---
+print("\n🚀 PHASE 2: Live Guard Active. Saving alerts to 'security_log.txt'...")
+
+start_time = time.time()
+
+def process_packet(pkt):
+    if pkt.haslayer(IP):
+        try:
+            p_time = time.time() - start_time
+            p_len = len(pkt)
+            p_proto_name = pkt.sprintf("%IP.proto%")
+            
+            try:
+                p_proto = le.transform([p_proto_name])[0]
+            except:
+                p_proto = -1
+
+            current_packet = pd.DataFrame([[p_time, p_len, p_proto]], columns=features)
+            prediction = model.predict(current_packet)
+
+            if prediction[0] == -1:
+                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                alert_msg = f"[{timestamp}] 🚨 ANOMALY: {p_proto_name.upper()} | Size: {p_len} bytes"
+                
+                print(f"\n{alert_msg}")
+                
+                # Force the computer to save the line immediately
+                with open("security_log.txt", "a", buffering=1) as log_file:
+                    log_file.write(alert_msg + "\n")
+                    log_file.flush() # This is the magic "Save Now" button
+            else:
+                print(".", end="", flush=True)
+
+        except Exception:
+            pass
+
+# --- STEP 3: START ---
+try:
+    sniff(prn=process_packet, store=0)
+except KeyboardInterrupt:
+    print("\n\n🛑 Detector stopped. Check 'security_log.txt' for results!")
